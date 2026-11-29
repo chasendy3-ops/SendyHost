@@ -14,7 +14,7 @@
 <header class="top"><div class="wrap nav">
  <div class="brand">SENDY<span>HOST</span><small>DISCOVER • SHARE • PLAY</small></div>
  <div class="search"><input id="searchInput" placeholder="Cari game atau aplikasi..." aria-label="Cari game atau aplikasi"></div>
- <button class="navbtn" data-view="home">Beranda</button><button class="navbtn" data-view="upload">＋ Upload</button><button class="navbtn" data-view="profile">◉ Profil</button>
+ <button class="navbtn" data-view="home">Beranda</button><button class="navbtn" data-view="downloads">Download</button><button class="navbtn" data-view="upload">＋ Upload</button><button class="navbtn" data-view="profile">◉ Profil</button>
 </div></header>
 <main class="wrap">
 <section id="homeView">
@@ -22,6 +22,11 @@
  <div class="sectionhead"><div><h2>Jelajahi karya</h2><p>Game dan aplikasi dari komunitas</p></div><select class="field" id="sortSelect" style="width:auto;padding:9px"><option value="new">Terbaru</option><option value="rating">Rating tertinggi</option><option value="downloads">Paling banyak diunduh</option></select></div>
  <div class="tabs"><button class="tab active" data-category="all">Semua</button><button class="tab" data-category="game">Game</button><button class="tab" data-category="app">Aplikasi</button></div>
  <div id="appGrid" class="grid"><div class="empty">Menghubungkan ke katalog…</div></div>
+</section>
+<section id="downloadsView" class="hidden">
+ <div class="sectionhead"><div><div class="eyebrow">GITHUB REPOSITORY</div><h2>Download Center</h2><p>File yang tersedia di root repository SendyHost — tanpa folder Download.</p></div><button class="secondary" id="refreshRepo">↻ Muat ulang</button></div>
+ <div class="panel" style="margin-bottom:18px"><div class="small">Sumber file: <a style="color:#5ce1ff" href="https://github.com/chasendy3-ops/SendyHost" target="_blank" rel="noopener">github.com/chasendy3-ops/SendyHost</a></div><p class="small">Menampilkan file APK, ZIP, HTML, dan file aplikasi dari root repository. File harus tersedia di repository dan bersifat publik.</p></div>
+ <div id="repoGrid" class="grid"><div class="empty">Memuat file repository…</div></div>
 </section>
 <section id="uploadView" class="hidden">
  <div class="sectionhead"><div><div class="eyebrow">PUBLISH CENTER</div><h2>Upload karya baru</h2><p>Bagikan file aplikasi atau game agar pengguna lain dapat mengunduhnya.</p></div></div>
@@ -49,24 +54,25 @@ import { getStorage, ref, uploadBytesResumable, getDownloadURL } from "https://w
 
 // GANTI dengan konfigurasi Firebase project milikmu dari Firebase Console.
 const firebaseConfig = {
-  apiKey: "MASUKKAN_API_KEY",
-  authDomain: "PROJECT_ID.firebaseapp.com",
-  projectId: "PROJECT_ID",
-  storageBucket: "PROJECT_ID.appspot.com",
-  messagingSenderId: "SENDER_ID",
-  appId: "APP_ID"
+  apiKey: "AIzaSyAdL1d50u_zVKPgLyNCnybRpE0pJzRBwno",
+  authDomain: "sendywcl.firebaseapp.com",
+  projectId: "sendywcl",
+  storageBucket: "sendywcl.firebasestorage.app",
+  messagingSenderId: "739834316928",
+  appId: "1:739834316928:web:c0297f4bcf4b1c9618fe65",
+  measurementId: "G-39FR924Y9H"
 };
-const configured = firebaseConfig.apiKey !== "MASUKKAN_API_KEY" && firebaseConfig.projectId !== "PROJECT_ID";
+const configured = true;
 // GitHub uploads must go through a trusted server endpoint. Never put a GitHub token in browser code.
 const GITHUB_UPLOAD_ENDPOINT = "/api/upload";
-const githubBackendConfigured = false; // Set true only after deploying and testing the secure backend.
+const githubBackendConfigured = false; // GitHub upload needs a secure backend endpoint.
 let auth=null,db=null,storage=null,user=null,apps=[],activeCategory="all";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(s){$("toast").textContent=s;$("toast").classList.remove("hidden");setTimeout(()=>$("toast").classList.add("hidden"),3000)}
 function msg(s,type="ok"){$("uploadMessage").textContent=s;$("uploadMessage").className="message show "+type}
 function fmtBytes(n){if(!n)return"0 KB";const u=["B","KB","MB","GB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return `${n.toFixed(i?1:0)} ${u[i]}`}
-function showView(v){["home","upload","profile"].forEach(x=>$(x+"View").classList.toggle("hidden",x!==v));window.scrollTo({top:0,behavior:"smooth"});if(v==="profile")renderProfile()}
+function showView(v){["home","downloads","upload","profile"].forEach(x=>$(x+"View").classList.toggle("hidden",x!==v));window.scrollTo({top:0,behavior:"smooth"});if(v==="profile")renderProfile();if(v==="downloads")loadRepoFiles()}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
 document.querySelectorAll("[data-category]").forEach(b=>b.addEventListener("click",()=>{activeCategory=b.dataset.category;document.querySelectorAll("[data-category]").forEach(x=>x.classList.toggle("active",x===b));renderApps()}));
 $("searchInput").addEventListener("input",renderApps);$("sortSelect").addEventListener("change",renderApps);
@@ -74,6 +80,9 @@ function stars(n){return "★".repeat(Math.round(n||0))+"☆".repeat(5-Math.roun
 function card(a){const shots=(a.screenshots||[]).slice(0,4);while(shots.length<4)shots.push("");return `<article class="appcard"><div class="apphead"><img class="appicon" src="${esc(a.coverUrl||"")}" onerror="this.style.visibility='hidden'" alt=""><div style="min-width:0"><div class="appname">${esc(a.title)}</div><div class="appmeta">${a.category==="game"?"Game":"Aplikasi"} · v${esc(a.version||"1.0")}</div><div class="appmeta"><span class="star">${stars(a.ratingAvg||0)}</span> ${Number(a.ratingAvg||0).toFixed(1)} (${a.ratingCount||0})</div></div></div><div class="carddesc">${esc(a.description||"Karya komunitas SendyHOST.")}</div><div class="screens">${shots.map(s=>`<img src="${esc(s)}" alt="Screenshot" onerror="this.style.visibility='hidden'">`).join("")}</div><div class="cardbottom"><span class="size">${fmtBytes(a.fileSize)} · ${a.downloads||0} unduhan</span><div style="display:flex;gap:5px;align-items:center"><button class="secondary download" data-rate="${esc(a.id)}">★ Rating</button><a class="primary download" href="${esc(a.fileUrl||"#")}" target="_blank" rel="noopener" data-download="${esc(a.id)}" style="text-decoration:none">DOWNLOAD ↓</a></div></div></article>`}
 function renderApps(){let q=$("searchInput").value.trim().toLowerCase();let list=apps.filter(a=>(activeCategory==="all"||a.category===activeCategory)&&(`${a.title} ${a.description||""}`).toLowerCase().includes(q));let sort=$("sortSelect").value;if(sort==="rating")list.sort((a,b)=>(b.ratingAvg||0)-(a.ratingAvg||0));else if(sort==="downloads")list.sort((a,b)=>(b.downloads||0)-(a.downloads||0));else list.sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0));$("appCount").textContent=apps.length;$("appGrid").innerHTML=list.length?list.map(card).join(""):`<div class="empty">Belum ada karya yang cocok. Jadilah yang pertama mengunggah!</div>`;document.querySelectorAll("[data-rate]").forEach(b=>b.addEventListener("click",()=>rateApp(b.dataset.rate)));document.querySelectorAll("[data-download]").forEach(b=>b.addEventListener("click",()=>countDownload(b.dataset.download)))}
 function renderProfile(){if(!user){$("profileName").textContent="Pengunjung";$("profileStatus").textContent="Masuk anonim untuk mulai menjelajah.";$("signInBtn").classList.remove("hidden");$("signOutBtn").classList.add("hidden");$("myGrid").innerHTML='<div class="empty">Masuk untuk melihat karya kamu.</div>';return}$("profileName").textContent="Pengguna SendyHOST";$("profileStatus").textContent="ID pengguna: "+user.uid;$("signInBtn").classList.add("hidden");$("signOutBtn").classList.remove("hidden");let mine=apps.filter(a=>a.ownerUid===user.uid);$("myGrid").innerHTML=mine.length?mine.map(card).join(""):'<div class="empty">Kamu belum mengunggah karya.</div>'}
+const REPO_API="https://api.github.com/repos/chasendy3-ops/SendyHost/contents/";
+async function loadRepoFiles(){const box=$("repoGrid");box.innerHTML='<div class="empty">Memuat file dari GitHub…</div>';try{const r=await fetch(REPO_API,{headers:{Accept:"application/vnd.github+json"}});if(!r.ok)throw new Error("Repository tidak dapat diakses (HTTP "+r.status+"). Pastikan repository publik.");const data=await r.json();const files=data.filter(x=>x.type==="file"&&/\\.(apk|aab|zip|rar|7z|html?|exe|msi|pdf|png|jpe?g|webp)$/i.test(x.name));if(!files.length){box.innerHTML='<div class="empty">Belum ada file APK atau aplikasi yang didukung di root repository.</div>';return}box.innerHTML=files.map(f=>`<article class="appcard"><div class="apphead"><div class="appicon" style="display:grid;place-items:center;font-size:23px;color:#5ce1ff">⇩</div><div style="min-width:0"><div class="appname">${esc(f.name)}</div><div class="appmeta">${fmtBytes(f.size)} · Repository root</div></div></div><div class="cardbottom"><span class="size">GitHub · SendyHost</span><a class="primary download" href="${esc(f.download_url)}" target="_blank" rel="noopener" style="text-decoration:none">DOWNLOAD ↓</a></div></article>`).join("")}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}<br><a style="color:#5ce1ff" href="https://github.com/chasendy3-ops/SendyHost" target="_blank" rel="noopener">Buka repository GitHub</a></div>`}}
+$("refreshRepo").addEventListener("click",loadRepoFiles);
 async function loadApps(){if(!db){apps=JSON.parse(localStorage.getItem("sendystore-demo")||"[]");renderApps();return}try{const snap=await getDocs(query(collection(db,"apps"),orderBy("createdAt","desc")));apps=snap.docs.map(d=>{let x=d.data();return{id:d.id,...x,createdAtMs:x.createdAt?.toMillis?.()||0}});renderApps()}catch(e){console.error(e);$("appGrid").innerHTML='<div class="empty">Gagal memuat katalog. Periksa konfigurasi dan aturan Firestore.</div>'}}
 async function countDownload(id){if(!db)return;try{await runTransaction(db,async tx=>{const r=doc(db,"apps",id),s=await tx.get(r);if(s.exists())tx.update(r,{downloads:increment(1)})});}catch(e){console.warn(e)}}
 async function rateApp(id){if(!user){toast("Masuk dulu untuk memberi rating.");return}let n=Number(prompt("Beri rating 1 sampai 5:","5"));if(!Number.isInteger(n)||n<1||n>5)return;try{const r=doc(db,"apps",id);await runTransaction(db,async tx=>{const s=await tx.get(r);if(!s.exists())return;let d=s.data(),sum=(d.ratingSum||0)+n,count=(d.ratingCount||0)+1;tx.update(r,{ratingSum:sum,ratingCount:count,ratingAvg:sum/count})});await loadApps();toast("Terima kasih atas rating kamu!")}catch(e){toast("Rating gagal disimpan.")}}
